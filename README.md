@@ -1,9 +1,9 @@
-# Sahulat: services platform (MERN + Socket.IO)
+# Sahulat: local services platform (MERN)
 
-FemHack 2026, task MWAD-F (Final). Customers book home / health / tutoring services, providers work jobs in real time, admins run the marketplace. Every sensitive action is checked on the backend by role and ownership.
+Customers book home / health / tutoring services, providers manage jobs, and admins run the marketplace. Every sensitive action is checked on the backend by role and ownership.
 
 ## Declaration of AI tools
-AI coding assistant used: **Claude (Anthropic)** helped generate the first version of the code. I reviewed, ran and can explain every part. *(Edit this section to describe exactly what you did yourself.)*
+AI coding tools were used during development. Generated code was reviewed and tested.
 
 ## Architecture
 ```mermaid
@@ -12,45 +12,42 @@ flowchart LR
     UI[React + Vite + Tailwind<br/>Redux, Axios, RHF]
   end
   UI -- REST /api (JWT) --> API[Express API]
-  UI -- WebSocket (JWT) --> IO[Socket.IO]
+  UI -- Polling for updates --> API
   API --- MW[Middleware: protect, allow role, ownership]
   API --> DB[(MongoDB Atlas)]
-  IO --> DB
-  API -- emits events --> IO
   API -- server-side uploads --> IK[ImageKit]
 ```
-Hosting: client on **Vercel**, API + Socket.IO on **Render** (Vercel serverless cannot hold WebSocket connections), DB on MongoDB Atlas.
+Hosting: separate client and server projects on **Vercel**, with MongoDB Atlas and ImageKit. The API runs as a Vercel serverless function; the client polls for updates because serverless functions cannot keep Socket.IO connections open.
 
 ## Core tasks and where they live
 | Task | Implementation |
 |---|---|
 | 1. Auth + RBAC | `server/src/routes/auth.js`, `middleware/auth.js` (`protect`, `allow`). bcrypt (12 rounds), JWT. Admin sign-up needs `ADMIN_INVITE_CODE`. Ownership checked in `routes/bookings.js` (`canView`) |
-| 2. Provider management | `routes/providers.js` (Multer memory storage, JPG/PNG/WebP/PDF, 5 MB, ImageKit), admin verify/reject in `routes/admin.js`. Verified badge in UI |
+| 2. Provider management | `routes/providers.js` (Multer memory storage, JPG/PNG/WebP/PDF, up to 1 MB per file for Vercel request limits, ImageKit), admin verify/reject in `routes/admin.js`. Verified badge in UI |
 | 3. Booking lifecycle | `routes/bookings.js`. One-hour slots run daily from 9:00 AM to 9:00 PM Pakistan time, with one active booking per service/slot; cancellation releases the slot. Tracking no. `SH-2026-0001` via atomic counter. Status flow in `config/constants.js` (`FLOW`). History is append-only: only `$push`, model hooks reject any edit |
-| 4. Real-time | `sockets/index.js` (JWT handshake, private room per user and role). Events: `new-job`, `status-update`, `booking-updated`, `notification`, and `admin-dashboard-update`. Booking requests, status changes, payments, registrations, and provider reviews notify the relevant users; admin analytics refresh on dashboard events and every 60 seconds |
+| 4. Updates and notifications | Notifications are stored in MongoDB. Client polling refreshes notifications every 30 seconds, booking details every 12 seconds, provider jobs every 15 seconds, and admin analytics every 60 seconds |
 | 5. Wallet payment | `routes/payments.js`. `Idempotency-Key` header + unique index. Atomic balance debit. Partial unique index = one live payment per booking. Receipt page `/receipt/:id` |
-| 6. Admin dashboard | `routes/admin.js` (aggregations, 14-day booking/revenue trends, filters, search) + `client/src/pages/Admin*.jsx`. Colorful charts show booking status, category, area, revenue, and users; updates stream to admins as marketplace activity changes |
+| 6. Admin dashboard | `routes/admin.js` (aggregations, 14-day booking/revenue trends, filters, search) + `client/src/pages/Admin*.jsx`. Colorful charts show booking status, category, area, revenue, and users; data refreshes every 60 seconds |
 
 Stretch goals done: **QR on receipt + public tracking page** (`/track/:trackingNo`, limited info), filtered **CSV/PDF booking reports**, and completed-booking provider reviews with aggregated ratings.
 Not done: availability calendar.
 
 ## Run locally
-Needs Node 18+ and a MongoDB (Atlas free tier or local).
+Needs Node.js 22.x and a MongoDB (Atlas free tier or local).
 ```bash
-# API
 cd server
-cp .env.example .env     # fill MONGO_URI, JWT_SECRET, ADMIN_INVITE_CODE
+copy .env.example .env   # fill MONGO_URI, JWT_SECRET, ADMIN_INVITE_CODE
 npm install
-npm run seed             # creates demo users, services, bookings
-npm run dev              # http://localhost:5000
+npm run seed
+node server.js           # http://localhost:5000
 
 # Client (new terminal)
 cd client
-cp .env.example .env     # VITE_API_URL=http://localhost:5000
+copy .env.example .env   # set VITE_API_URL=http://localhost:5000
 npm install
 npm run dev              # http://localhost:5173
 ```
-Image uploads use ImageKit when `IMAGEKIT_PUBLIC_KEY`, `IMAGEKIT_PRIVATE_KEY`, and `IMAGEKIT_URL_ENDPOINT` are set in the server `.env`. Cloudinary remains a fallback; without either provider, files are saved locally to `server/uploads/`.
+For local development, uploads use ImageKit when `IMAGEKIT_PUBLIC_KEY`, `IMAGEKIT_PRIVATE_KEY`, and `IMAGEKIT_URL_ENDPOINT` are set, Cloudinary as a fallback, and local disk otherwise. Production Vercel deployments require ImageKit or Cloudinary; Vercel function storage is temporary.
 
 Customers can attach up to three photos to a booking. Customers and providers can set a profile photo; providers can upload verification documents. Admins can add/edit service listings and upload service images.
 
@@ -67,20 +64,58 @@ Customers can attach up to three photos to a booking. Customers and providers ca
 ## Demo script (2 browsers)
 1. Browser A: log in as **ayesha**. Browser B: log in as **bilal**.
 2. A books "Plumber visit". B gets a live alert and notification (bell badge).
-3. B: Accept job, then I'm on the way, Start work. A sees every status change live.
+3. B: Accept job, then I'm on the way, Start work. A sees status changes on the next poll.
 4. A: Pay from wallet. Click pay twice quickly or retry: no double charge. Open the receipt (QR).
 5. B: Mark completed. Admin: dashboard numbers update, filter bookings, export CSV.
 6. Register a new provider, upload a document, admin verifies it, provider now sees open jobs.
 
-## Deploy
-**Database:** MongoDB Atlas, Network Access allow `0.0.0.0/0`, copy the connection string.
+## Deploy both projects on Vercel
 
-**API on Render** (Web Service): Root `server`, Build `npm install`, Start `node server.js`. Env: `MONGO_URI`, `JWT_SECRET`, `ADMIN_INVITE_CODE`, `CLIENT_URL` (the Vercel URL, no trailing slash), `PUBLIC_URL` (the Render URL), `IMAGEKIT_PUBLIC_KEY`, `IMAGEKIT_PRIVATE_KEY`, `IMAGEKIT_URL_ENDPOINT` (or `CLOUDINARY_*` as a fallback). Keep the ImageKit private key on the server only. Run `npm run seed` once from your laptop with the production `MONGO_URI`. Free tier sleeps: open the URL before the demo.
+The client and API are two separate Vercel projects in this repository. Use Node.js **22.x** for both. Deploy the API first, then set the client API URL and deploy the frontend.
 
-**Client on Vercel**: Root `client`, Framework Vite, env `VITE_API_URL=https://<your-api>.onrender.com`. `client/vercel.json` rewrites all routes to `index.html` so refresh works on React Router pages. After the first deploy, put the Vercel URL into Render's `CLIENT_URL` and redeploy.
+### 1. Prepare MongoDB Atlas and ImageKit
+
+- Create an Atlas database user and database, then copy its `mongodb+srv://` connection string. Atlas must allow connections from Vercel serverless functions; Vercel Hobby does not provide fixed outbound IPs. Use Vercel static egress if available, or allow `0.0.0.0/0` in Atlas Network Access with a strong, database-scoped password.
+- Keep your ImageKit credentials ready. Uploads require `IMAGEKIT_PUBLIC_KEY`, `IMAGEKIT_PRIVATE_KEY`, and `IMAGEKIT_URL_ENDPOINT`. The private key belongs only in the server project's Vercel environment variables.
+- Configure and deploy the server before relying on the client. Never commit `.env` files or paste secrets into source code.
+
+### 2. Deploy the API as a Vercel project
+
+Create a Vercel project from this repository and set **Root Directory** to `server` (leave “Include files outside the root directory” off). Use the Express framework preset, Node.js 22.x, and the default npm install command. Vercel serves the Express app exported from `app.js` as one serverless function; `vercel.json` sets its maximum duration. The health endpoint is `/api/health`.
+
+Add these **server project** environment variables for Production (and Preview if you use previews):
+
+| Variable | Value |
+|---|---|
+| `MONGO_URI` | Atlas connection string |
+| `JWT_SECRET` | Long, randomly generated secret |
+| `ADMIN_INVITE_CODE` | Private code for admin registration |
+| `CLIENT_URL` | Exact client Vercel production URL, e.g. `https://your-client.vercel.app` (no trailing slash). Separate multiple allowed client origins with commas |
+| `IMAGEKIT_PUBLIC_KEY` | ImageKit public key |
+| `IMAGEKIT_PRIVATE_KEY` | ImageKit private key |
+| `IMAGEKIT_URL_ENDPOINT` | ImageKit URL endpoint |
+
+Deploy, then confirm `https://<server-project>.vercel.app/api/health` returns `{"ok":true,...}`; this endpoint connects to Atlas, so it also checks database readiness. Configure `CLIENT_URL` with the exact production client URL (and any preview URLs you intend to use), then redeploy the API.
+
+### 3. Deploy the client as a separate Vercel project
+
+Create another Vercel project from the same repository and set **Root Directory** to `client`. Select the Vite preset, Node.js 22.x, and default build settings (`npm run build`, output directory `dist`). Add this **client project** environment variable:
+
+| Variable | Value |
+|---|---|
+| `VITE_API_URL` | API project origin, e.g. `https://your-api-project.vercel.app` (no `/api` suffix and no trailing slash) |
+
+Deploy or redeploy after setting the variable. `client/vercel.json` rewrites React Router routes to `index.html`, so refreshing nested client pages works.
+
+### Vercel deployment notes
+
+- Socket.IO has been replaced with authenticated API polling: notifications refresh every 30 seconds, provider jobs every 15 seconds, booking details every 12 seconds, and admin charts every 60 seconds. Updates are not instant.
+- Vercel limits function request payloads. Uploads are limited to **1 MB per file**, with at most three files per request; this keeps multi-file requests below the platform payload limit. Production uploads require ImageKit or Cloudinary.
+- For local API development, run `node server.js` in `server`; Vercel uses `app.js` to export the same Express app.
+- `npm run seed` deletes existing users, providers, services, bookings, payments, and notifications before reseeding. Run it only against a fresh database or when intentionally wiping that data.
 
 ## Security notes
-- Passwords hashed with bcrypt; JWT verified on every protected route and on every socket handshake.
+- Passwords are hashed with bcrypt; JWT is verified on every protected route.
 - Role (`allow`) and ownership (`canView`, `customer`/`provider` filters) are enforced on the server; the React route guards are only for UX.
 - Request fields are coerced to strings (`str()`) to block NoSQL operator injection; helmet, CORS allow-list, rate limit on auth routes, upload type/size limits, CSV formula-injection guard.
 - No secrets in the repo: `.env` is git-ignored, only `.env.example` is committed.

@@ -5,6 +5,7 @@ import cors from 'cors';
 import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
 import { origins } from './config/env.js';
+import { connectDB } from './config/db.js';
 import { errorHandler, notFound } from './middleware/error.js';
 import authRoutes from './routes/auth.js';
 import serviceRoutes from './routes/services.js';
@@ -23,6 +24,9 @@ app.set('trust proxy', 1);
 app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
 app.use(cors({ origin: origins, credentials: true }));
 app.use(express.json({ limit: '100kb' }));
+app.use((req, res, next) => {
+  connectDB().then(() => next()).catch(next);
+});
 
 if (!process.env.VERCEL) {
   app.use('/uploads', express.static(path.join(__dirname, '..', 'uploads')));

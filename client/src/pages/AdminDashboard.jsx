@@ -119,7 +119,7 @@ export default function AdminDashboard() {
 
   return (
     <>
-      <PageTitle sub={`Live marketplace analytics${lastUpdated ? ` · refreshed ${lastUpdated.toLocaleTimeString('en-PK')}` : ''}`}>
+      <PageTitle sub={`Marketplace analytics${lastUpdated ? ` · refreshed ${lastUpdated.toLocaleTimeString('en-PK')}` : ''}`}>
         Admin dashboard
       </PageTitle>
       {error && <p className="err mb-4" role="alert">Refresh failed: {error}. Showing the latest available data.</p>}
@@ -140,7 +140,7 @@ export default function AdminDashboard() {
       </div>
 
       <div className="grid gap-4 lg:grid-cols-2">
-        <ChartCard title="Bookings over the last 14 days" subtitle="Updates as new requests arrive." className="lg:col-span-2">
+        <ChartCard title="Bookings over the last 14 days" subtitle="Refreshes every 60 seconds." className="lg:col-span-2">
           <ResponsiveContainer width="100%" height={300}>
             <AreaChart data={stats.trend || []} margin={{ top: 8, right: 12, bottom: 0, left: -12 }}>
               <defs><linearGradient id="bookingTrendFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor={COLORS[0]} stopOpacity={0.35} /><stop offset="95%" stopColor={COLORS[0]} stopOpacity={0.02} /></linearGradient></defs>

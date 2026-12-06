@@ -7,7 +7,10 @@ export async function connectDB() {
   mongoose.set('strictQuery', true);
   if (mongoose.connection.readyState === 1) return mongoose.connection;
   if (!connectionPromise) {
-    const pending = mongoose.connect(process.env.MONGO_URI)
+    const pending = mongoose.connect(process.env.MONGO_URI, {
+      maxPoolSize: 10,
+      serverSelectionTimeoutMS: 10000,
+    })
       .then(async () => {
         await mongoose.syncIndexes();
         console.log('MongoDB connected');

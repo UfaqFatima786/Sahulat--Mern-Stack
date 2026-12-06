@@ -1,6 +1,6 @@
 {
   "functions": {
-    "api/[...route].js": {
+    "app.js": {
       "maxDuration": 60
     }
   }

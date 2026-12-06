@@ -1,5 +1,9 @@
 import axios from 'axios';
-export const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000';
+const configuredApiUrl = import.meta.env.VITE_API_URL?.trim();
+if (import.meta.env.PROD && !configuredApiUrl) {
+  throw new Error('Set VITE_API_URL to the deployed API origin before building for production');
+}
+export const API_URL = (configuredApiUrl || 'http://localhost:5000').replace(/\/+$/, '');
 const api = axios.create({ baseURL: `${API_URL}/api` });
 api.interceptors.request.use((c) => {
   const t = localStorage.getItem('token');
