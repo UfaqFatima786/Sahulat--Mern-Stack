@@ -33,6 +33,7 @@ if (!process.env.VERCEL) {
 }
 
 const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 50, standardHeaders: true, legacyHeaders: false });
+app.get('/', (req, res) => res.json({ ok: true, service: 'Sahulat API', health: '/api/health' }));
 app.get('/api/health', (req, res) => res.json({ ok: true, time: new Date() }));
 app.use('/api/auth', authLimiter, authRoutes);
 app.use('/api/services', serviceRoutes);
